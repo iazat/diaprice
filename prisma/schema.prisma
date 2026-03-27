@@ -1,0 +1,53 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String     @id @default(cuid())
+  login     String     @unique
+  name      String
+  password  String
+  role      String     @default("manager")
+  createdAt DateTime   @default(now())
+  estimates Estimate[]
+}
+
+model Estimate {
+  id            String         @id @default(cuid())
+  publicId      String         @unique
+  title         String
+  clientName    String         @default("")
+  clientCompany String         @default("")
+  note          String         @default("")
+  discount      Float          @default(0)
+  vatEnabled    Boolean        @default(false)
+  priceMode     String         @default("official")
+  status        String         @default("draft")
+  total         Float          @default(0)
+  items         EstimateItem[]
+  author        User           @relation(fields: [authorId], references: [id])
+  authorId      String
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+}
+
+model EstimateItem {
+  id         String   @id @default(cuid())
+  serviceId  String
+  name       String
+  unit       String
+  price      Float
+  qty        Int      @default(1)
+  estimate   Estimate @relation(fields: [estimateId], references: [id], onDelete: Cascade)
+  estimateId String
+}
