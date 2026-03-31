@@ -2,20 +2,27 @@
 
 import Link from "next/link"
 import { useEffect, useMemo, useState } from "react"
-import { useRouter } from "next/navigation"
+import { useParams, useRouter } from "next/navigation"
 import { ArrowLeft, Trash2 } from "lucide-react"
 import { toast } from "sonner"
-import { EstimateCalculator } from "@/components/estimate-calculator"
-import { EstimatePreview } from "@/components/estimate-preview"
-import { EstimateStatusBadge } from "@/components/estimate-status-badge"
-import { CopyLinkButton } from "@/components/copy-link-button"
+import { EstimateCalculator } from "@/components/estimates/estimate-calculator"
+import { EstimatePreview } from "@/components/estimates/estimate-preview"
+import { EstimateStatusBadge } from "@/components/estimates/estimate-status-badge"
+import { CopyLinkButton } from "@/components/shared/copy-link-button"
 import { calcEstimate } from "@/lib/calc-estimate"
-import { formatPrice } from "@/lib/price-data"
+import {
+  apiCategoriesToPriceList,
+  formatPrice,
+  PRICE_LIST,
+  type ApiServiceCategory,
+  type PriceCategory,
+} from "@/lib/price-data"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog"
+import { PageHeader } from "@/components/layout/page-header"
 
 type EstimateData = {
   id: string
@@ -38,16 +45,53 @@ type EstimateData = {
 /**
  * Estimate details page with edit, status, delete and preview tabs.
  */
-export default function EstimateDetailsPage({ params }: { params: { id: string } }) {
+export default function EstimateDetailsPage() {
   const router = useRouter()
+  const params = useParams<{ id: string }>()
+  const estimateId = typeof params?.id === "string" ? params.id : ""
   const [loading, setLoading] = useState(true)
   const [estimate, setEstimate] = useState<EstimateData | null>(null)
   const [me, setMe] = useState<{ id: string; role: string } | null>(null)
+  const [priceCatalog, setPriceCatalog] = useState<PriceCategory[] | null>(null)
+  const [estimateDirty, setEstimateDirty] = useState(false)
 
   useEffect(() => {
+    if (!estimateDirty) return
+    function onBeforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault()
+      event.returnValue = ""
+    }
+    window.addEventListener("beforeunload", onBeforeUnload)
+    return () => window.removeEventListener("beforeunload", onBeforeUnload)
+  }, [estimateDirty])
+
+  useEffect(() => {
+    let cancelled = false
+    async function loadPrices() {
+      try {
+        const res = await fetch("/api/categories")
+        if (!res.ok) {
+          if (!cancelled) setPriceCatalog(PRICE_LIST)
+          return
+        }
+        const data = (await res.json()) as { categories: ApiServiceCategory[] }
+        const mapped = apiCategoriesToPriceList(data.categories)
+        if (!cancelled) setPriceCatalog(mapped.length > 0 ? mapped : PRICE_LIST)
+      } catch {
+        if (!cancelled) setPriceCatalog(PRICE_LIST)
+      }
+    }
+    void loadPrices()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!estimateId) return
     async function load() {
       setLoading(true)
-      const [meRes, estRes] = await Promise.all([fetch("/api/me"), fetch(`/api/estimates/${params.id}`)])
+      const [meRes, estRes] = await Promise.all([fetch("/api/me"), fetch(`/api/estimates/${estimateId}`)])
       if (meRes.ok) setMe(await meRes.json())
       if (estRes.ok) {
         setEstimate(await estRes.json())
@@ -57,7 +101,7 @@ export default function EstimateDetailsPage({ params }: { params: { id: string }
       setLoading(false)
     }
     void load()
-  }, [params.id, router])
+  }, [estimateId, router])
 
   const totals = useMemo(() => {
     if (!estimate) return { subtotal: 0, discountAmt: 0, vatAmt: 0, total: 0 }
@@ -66,16 +110,18 @@ export default function EstimateDetailsPage({ params }: { params: { id: string }
 
   async function updateStatus(status: string) {
     if (!estimate) return
+    const previous = estimate.status
+    setEstimate((prev) => (prev ? { ...prev, status } : prev))
     const response = await fetch(`/api/estimates/${estimate.id}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...estimate, status }),
     })
     if (!response.ok) {
+      setEstimate((prev) => (prev ? { ...prev, status: previous } : prev))
       toast.error("Не удалось обновить статус")
       return
     }
-    setEstimate((prev) => (prev ? { ...prev, status } : prev))
     toast.success("Статус обновлён")
   }
 
@@ -100,57 +146,63 @@ export default function EstimateDetailsPage({ params }: { params: { id: string }
   }
 
   const canDelete = me?.role === "owner" || me?.id === estimate.authorId
+  const meta = [
+    new Date(estimate.createdAt).toLocaleDateString("ru-RU"),
+    me?.role === "owner" ? `Автор: ${estimate.author.name}` : null,
+    `Сумма: ${formatPrice(estimate.total)}`,
+  ]
+    .filter(Boolean)
+    .join(" · ")
   return (
     <div className="space-y-6">
-      <Link href="/estimates">
-        <Button variant="ghost" className="-ml-3 gap-2">
-          <ArrowLeft className="h-4 w-4" />
-          Назад к сметам
-        </Button>
-      </Link>
+      <div className="space-y-3">
+        <Link href="/estimates">
+          <Button variant="ghost" className="-ml-2 gap-2">
+            <ArrowLeft className="h-4 w-4" />
+            Назад к сметам
+          </Button>
+        </Link>
 
-      <div className="space-y-2">
-        <div className="flex items-center gap-2">
-          <h1 className="text-2xl font-bold">{estimate.title}</h1>
-          <EstimateStatusBadge status={estimate.status} />
-        </div>
-        <p className="text-sm text-muted-foreground">
-          {new Date(estimate.createdAt).toLocaleDateString("ru-RU")} · {me?.role === "owner" ? `Автор: ${estimate.author.name} · ` : ""}
-          Сумма: {formatPrice(estimate.total)}
-        </p>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <Select value={estimate.status} onValueChange={(value) => value && updateStatus(value)}>
-          <SelectTrigger className="w-[220px]"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="draft">Черновик</SelectItem>
-            <SelectItem value="sent">Отправлено</SelectItem>
-            <SelectItem value="accepted">Принято</SelectItem>
-            <SelectItem value="rejected">Отклонено</SelectItem>
-          </SelectContent>
-        </Select>
-        <CopyLinkButton publicId={estimate.publicId} showLabel />
-        {canDelete ? (
-          <AlertDialog>
-            <AlertDialogTrigger render={<Button variant="outline" className="text-destructive" />}>
-              <Trash2 className="h-4 w-4 mr-2" />
-              Удалить
-            </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>Удалить смету?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  Смета «{estimate.title}» будет удалена безвозвратно. Публичная ссылка перестанет работать.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Отмена</AlertDialogCancel>
-                <AlertDialogAction onClick={deleteEstimate}>Удалить</AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        ) : null}
+        <PageHeader
+          title={estimate.title}
+          titleAddon={<EstimateStatusBadge status={estimate.status} />}
+          description={meta}
+        >
+          <Select value={estimate.status} onValueChange={(value) => value && updateStatus(value)}>
+            <SelectTrigger className="w-full sm:w-[220px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="draft">Черновик</SelectItem>
+              <SelectItem value="sent">Отправлено</SelectItem>
+              <SelectItem value="accepted">Принято</SelectItem>
+              <SelectItem value="rejected">Отклонено</SelectItem>
+            </SelectContent>
+          </Select>
+          <CopyLinkButton publicId={estimate.publicId} showLabel />
+          {canDelete ? (
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button variant="outline" className="text-destructive">
+                  <Trash2 className="mr-2 h-4 w-4" />
+                  Удалить
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Удалить смету?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    Смета «{estimate.title}» будет удалена безвозвратно. Публичная ссылка перестанет работать.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Отмена</AlertDialogCancel>
+                  <AlertDialogAction onClick={deleteEstimate}>Удалить</AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          ) : null}
+        </PageHeader>
       </div>
 
       <Tabs defaultValue="edit" className="space-y-4">
@@ -159,20 +211,27 @@ export default function EstimateDetailsPage({ params }: { params: { id: string }
           <TabsTrigger value="preview">Предпросмотр КП</TabsTrigger>
         </TabsList>
         <TabsContent value="edit">
-          <EstimateCalculator
-            initialData={{
-              id: estimate.id,
-              title: estimate.title,
-              clientName: estimate.clientName,
-              clientCompany: estimate.clientCompany,
-              note: estimate.note,
-              discount: estimate.discount,
-              vatEnabled: estimate.vatEnabled,
-              priceMode: estimate.priceMode,
-              items: estimate.items.map(({ serviceId, name, unit, price, qty }) => ({ serviceId, name, unit, price, qty })),
-            }}
-            mode="edit"
-          />
+          {priceCatalog === null ? (
+            <Skeleton className="min-h-[480px] w-full" />
+          ) : (
+            <EstimateCalculator
+              priceList={priceCatalog}
+              initialData={{
+                id: estimate.id,
+                title: estimate.title,
+                clientName: estimate.clientName,
+                clientCompany: estimate.clientCompany,
+                note: estimate.note,
+                discount: estimate.discount,
+                vatEnabled: estimate.vatEnabled,
+                priceMode: estimate.priceMode,
+                status: estimate.status,
+                items: estimate.items.map(({ serviceId, name, unit, price, qty }) => ({ serviceId, name, unit, price, qty })),
+              }}
+              mode="edit"
+              onDirtyChange={setEstimateDirty}
+            />
+          )}
         </TabsContent>
         <TabsContent value="preview">
           <EstimatePreview

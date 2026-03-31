@@ -5,8 +5,11 @@ import { prisma } from "@/lib/prisma"
 
 /**
  * Auth config with credentials login and role-aware session.
+ * trustHost: обязателен при NODE_ENV=production на http://localhost (Docker Desktop) и за reverse proxy:
+ * иначе @auth/core ставит trustHost=false и JWT/сессия не совпадают с Host → /dashboard «ломается».
  */
 export const { handlers, auth, signIn, signOut } = NextAuth({
+  trustHost: true,
   session: { strategy: "jwt" },
   providers: [
     CredentialsProvider({

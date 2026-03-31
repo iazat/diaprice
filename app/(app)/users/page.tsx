@@ -9,7 +9,9 @@ import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
+import { Card, CardContent } from "@/components/ui/card"
+import { PageHeader } from "@/components/layout/page-header"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog"
 
 type UserRow = {
@@ -27,6 +29,7 @@ type UserRow = {
 export default function UsersPage() {
   const [loading, setLoading] = useState(true)
   const [users, setUsers] = useState<UserRow[]>([])
+  const [me, setMe] = useState<{ id: string } | null>(null)
   const [open, setOpen] = useState(false)
   const [showPass, setShowPass] = useState(false)
   const [form, setForm] = useState({ name: "", login: "", role: "manager", password: "" })
@@ -39,7 +42,12 @@ export default function UsersPage() {
   }
 
   useEffect(() => {
-    void loadUsers()
+    async function boot() {
+      const meRes = await fetch("/api/me")
+      if (meRes.ok) setMe(await meRes.json())
+      await loadUsers()
+    }
+    void boot()
   }, [])
 
   async function createUser() {
@@ -81,17 +89,19 @@ export default function UsersPage() {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">Пользователи</h1>
+    <div className="space-y-6">
+      <PageHeader title="Пользователи" description="Учётные записи менеджеров и владельца">
         <Dialog open={open} onOpenChange={setOpen}>
-          <DialogTrigger render={<Button />}>
-            <UserPlus className="mr-2 h-4 w-4" />
-            Добавить пользователя
+          <DialogTrigger asChild>
+            <Button>
+              <UserPlus className="mr-2 h-4 w-4" />
+              Добавить пользователя
+            </Button>
           </DialogTrigger>
           <DialogContent>
             <DialogHeader>
               <DialogTitle>Новый пользователь</DialogTitle>
+              <DialogDescription>Логин и пароль для входа в систему смет.</DialogDescription>
             </DialogHeader>
             <div className="space-y-3">
               <Input placeholder="Имя" value={form.name} onChange={(event) => setForm((prev) => ({ ...prev, name: event.target.value }))} />
@@ -118,9 +128,12 @@ export default function UsersPage() {
             </div>
           </DialogContent>
         </Dialog>
-      </div>
+      </PageHeader>
 
-      <Table>
+      <Card>
+        <CardContent className="p-0">
+          <div className="overflow-x-auto">
+            <Table>
         <TableHeader>
           <TableRow>
             <TableHead>Имя</TableHead>
@@ -142,14 +155,16 @@ export default function UsersPage() {
                 <TableRow key={user.id}>
                   <TableCell>{user.name}</TableCell>
                   <TableCell className="font-mono">{user.login}</TableCell>
-                  <TableCell><Badge variant={user.role === "owner" ? "default" : "secondary"}>{user.role}</Badge></TableCell>
+                  <TableCell><Badge variant={user.role === "owner" ? "default" : "secondary"}>{user.role === "owner" ? "Владелец" : "Менеджер"}</Badge></TableCell>
                   <TableCell>{user._count.estimates}</TableCell>
                   <TableCell>{new Date(user.createdAt).toLocaleDateString("ru-RU")}</TableCell>
                   <TableCell>
-                    <AlertDialog>
-                      <AlertDialogTrigger render={<Button variant="outline" size="sm" />}>
-                        <Trash2 className="mr-2 h-4 w-4" />
-                        Удалить
+                      <AlertDialog>
+                      <AlertDialogTrigger asChild>
+                        <Button variant="outline" size="sm" disabled={me?.id === user.id}>
+                          <Trash2 className="mr-2 h-4 w-4" />
+                          Удалить
+                        </Button>
                       </AlertDialogTrigger>
                       <AlertDialogContent>
                         <AlertDialogHeader>
@@ -167,8 +182,11 @@ export default function UsersPage() {
                   </TableCell>
                 </TableRow>
               ))}
-        </TableBody>
-      </Table>
+            </TableBody>
+            </Table>
+          </div>
+        </CardContent>
+      </Card>
     </div>
   )
 }

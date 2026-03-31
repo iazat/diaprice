@@ -5,13 +5,15 @@ import { useEffect, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Search, Pencil, Plus } from "lucide-react"
 import { formatPrice } from "@/lib/price-data"
-import { EstimateStatusBadge } from "@/components/estimate-status-badge"
-import { CopyLinkButton } from "@/components/copy-link-button"
+import { EstimateStatusBadge } from "@/components/estimates/estimate-status-badge"
+import { CopyLinkButton } from "@/components/shared/copy-link-button"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Card, CardContent, CardHeader } from "@/components/ui/card"
+import { PageHeader } from "@/components/layout/page-header"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 
 type EstimateRow = {
@@ -60,33 +62,40 @@ export default function EstimatesPage() {
   }, [estimates, search, status])
 
   return (
-    <div className="space-y-5">
-      <div className="flex justify-between items-center">
-        <h1 className="text-2xl font-bold">Сметы</h1>
-        <Link href="/estimates/new">
-          <Button><Plus className="mr-2 h-4 w-4" />Новая смета</Button>
-        </Link>
-      </div>
-      <div className="grid gap-3 md:grid-cols-[1fr_220px]">
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-          <Input className="pl-9" placeholder="Поиск по названию, клиенту или компании" value={search} onChange={(event) => setSearch(event.target.value)} />
-        </div>
-        <Select value={status} onValueChange={(value) => value && setStatus(value)}>
-          <SelectTrigger>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Все статусы</SelectItem>
-            <SelectItem value="draft">Черновик</SelectItem>
-            <SelectItem value="sent">Отправлено</SelectItem>
-            <SelectItem value="accepted">Принято</SelectItem>
-            <SelectItem value="rejected">Отклонено</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
+    <div className="space-y-6">
+      <PageHeader title="Сметы" description="Поиск, фильтр по статусу и быстрые действия">
+        <Button asChild>
+          <Link href="/estimates/new">
+            <Plus className="mr-2 h-4 w-4" />
+            Новая смета
+          </Link>
+        </Button>
+      </PageHeader>
 
-      <Table>
+      <Card>
+        <CardHeader className="pb-3">
+          <div className="grid gap-3 sm:grid-cols-[1fr_minmax(0,12rem)]">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+              <Input className="pl-9" placeholder="Поиск по названию, клиенту или компании" value={search} onChange={(event) => setSearch(event.target.value)} />
+            </div>
+            <Select value={status} onValueChange={(value) => value && setStatus(value)}>
+              <SelectTrigger className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Все статусы</SelectItem>
+                <SelectItem value="draft">Черновик</SelectItem>
+                <SelectItem value="sent">Отправлено</SelectItem>
+                <SelectItem value="accepted">Принято</SelectItem>
+                <SelectItem value="rejected">Отклонено</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </CardHeader>
+        <CardContent className="p-0">
+          <div className="overflow-x-auto">
+            <Table>
         <TableHeader>
           <TableRow>
             <TableHead>Название</TableHead>
@@ -102,7 +111,9 @@ export default function EstimatesPage() {
           {loading
             ? Array.from({ length: 5 }).map((_, index) => (
                 <TableRow key={index}>
-                  <TableCell colSpan={7}><Skeleton className="h-10 w-full" /></TableCell>
+                  <TableCell colSpan={me?.role === "owner" ? 7 : 6}>
+                    <Skeleton className="h-10 w-full" />
+                  </TableCell>
                 </TableRow>
               ))
             : filtered.map((estimate) => (
@@ -133,9 +144,14 @@ export default function EstimatesPage() {
                   </TableCell>
                 </TableRow>
               ))}
-        </TableBody>
-      </Table>
-      {!loading && filtered.length === 0 ? <div className="rounded-md border border-dashed p-8 text-center text-sm text-muted-foreground">Ничего не найдено по текущим фильтрам</div> : null}
+            </TableBody>
+            </Table>
+          </div>
+          {!loading && filtered.length === 0 ? (
+            <div className="border-t border-dashed p-8 text-center text-sm text-muted-foreground">Ничего не найдено по текущим фильтрам</div>
+          ) : null}
+        </CardContent>
+      </Card>
     </div>
   )
 }

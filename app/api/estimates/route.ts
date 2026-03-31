@@ -43,6 +43,7 @@ export async function POST(req: NextRequest) {
   }))
   const discount = Number(body.discount ?? 0)
   const vatEnabled = Boolean(body.vatEnabled)
+  // total только с сервера; поле total из тела запроса не используется
   const { total } = calcEstimate(items, discount, vatEnabled)
 
   const estimate = await prisma.estimate.create({
@@ -57,9 +58,13 @@ export async function POST(req: NextRequest) {
       total,
       publicId: nanoid(10),
       authorId: session.user.id,
-      items: {
-        createMany: { data: items },
-      },
+      ...(items.length > 0
+        ? {
+            items: {
+              createMany: { data: items },
+            },
+          }
+        : {}),
     },
     select: { id: true, publicId: true },
   })

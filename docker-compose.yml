@@ -1,0 +1,27 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: dia-estimates-app
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      AUTH_SECRET: ${AUTH_SECRET}
+      NEXTAUTH_URL: ${NEXTAUTH_URL}
+      PORT: "3456"
+    # Порт НЕ открываем наружу — только внутри сети
+    # Caddy обращается к app:3456 внутри сети
+    networks:
+      - internal
+      - rovno_network
+
+networks:
+  internal:
+    driver: bridge
+  rovno_network:
+    external: true
+    # Имя сети узнать командой: docker network ls
+    # Обычно это: rovno-prod_default или rovno_default
+    name: ${DOCKER_NETWORK}

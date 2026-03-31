@@ -46,6 +46,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
   }))
   const discount = Number(body.discount ?? 0)
   const vatEnabled = Boolean(body.vatEnabled)
+  // total только с сервера; поле total из тела запроса не используется
   const { total } = calcEstimate(items, discount, vatEnabled)
 
   const updated = await prisma.estimate.update({
@@ -62,7 +63,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
       total,
       items: {
         deleteMany: {},
-        createMany: { data: items },
+        ...(items.length > 0 ? { createMany: { data: items } } : {}),
       },
     },
   })

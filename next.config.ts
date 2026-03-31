@@ -1,7 +1,9 @@
-import type { NextConfig } from "next";
+import type { NextConfig } from "next"
 
 const nextConfig: NextConfig = {
-  /* config options here */
-};
+  output: "standalone",
+  // В Next.js 15+ вместо experimental.serverComponentsExternalPackages
+  serverExternalPackages: ["@prisma/client", "bcryptjs"],
+}
 
-export default nextConfig;
+export default nextConfig

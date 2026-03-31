@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
 import { prisma } from "@/lib/prisma"
-import { EstimatePreview } from "@/components/estimate-preview"
+import { EstimatePreview } from "@/components/estimates/estimate-preview"
 import { calcEstimate } from "@/lib/calc-estimate"
 
 /**
@@ -27,7 +27,7 @@ export default async function PublicEstimatePage({ params }: { params: Promise<{
   const totals = calcEstimate(estimate.items, estimate.discount, estimate.vatEnabled)
 
   return (
-    <div className="min-h-screen bg-gray-50 px-4 py-8">
+    <div className="min-h-[100dvh] bg-muted/30 px-4 py-8 sm:px-6">
       <EstimatePreview
         estimate={{
           title: estimate.title,

@@ -1,0 +1,212 @@
+---
+description: Правила проекта dia-estimates. Применять ко всем задачам без исключений.
+---
+
+# Стек (точные версии — не обновлять без обсуждения)
+
+- Next.js 16, App Router, React 19
+- Prisma 5, PostgreSQL
+- NextAuth v5 beta, JWT, Credentials + bcryptjs
+- shadcn/ui (radix-nova), Tailwind CSS 4, Radix UI
+- Иконки: lucide-react — единственный источник, не добавлять других
+- Уведомления: sonner / toast — единственный источник
+- TypeScript 5 — `any` запрещён везде
+- Dev-порт: **3456** — не менять
+
+---
+
+# Архитектура и иерархия файлов
+
+## Корень проекта
+```
+app/                    # Только маршруты, layout'ы, page.tsx
+components/             # Только переиспользуемые React-компоненты
+lib/                    # Только утилиты и бизнес-логика (без UI)
+hooks/                  # Только React-хуки
+prisma/                 # Схема, миграции, сиды
+scripts/                # Bash-скрипты (deploy, backup)
+docs/                   # Справочники и шаблоны
+plans/                  # Документация проекта — не изменять
+.cursor/rules/          # Правила Cursor — не изменять без задачи
+```
+
+## app/ — детально
+```
+app/
+  (app)/                # Защищённый сегмент (сессия обязательна)
+    dashboard/
+      page.tsx
+    estimates/
+      page.tsx
+      new/page.tsx
+      [id]/page.tsx
+    prices/             # owner only
+      page.tsx
+      prices-client.tsx
+    users/              # owner only
+      page.tsx
+    layout.tsx          # AppShell — навигация и обёртка
+  (auth)/
+    login/
+      page.tsx
+  public/
+    [publicId]/
+      page.tsx          # КП без авторизации
+  api/
+    auth/[...nextauth]/route.ts
+    me/route.ts
+    estimates/
+      route.ts
+      [id]/route.ts
+      [id]/public/route.ts
+    categories/
+      route.ts
+      [id]/route.ts
+      [id]/services/route.ts
+    services/
+      [id]/route.ts
+      import/route.ts
+    users/
+      route.ts
+      [id]/route.ts
+  layout.tsx            # Root layout: шрифты, Sonner
+  globals.css           # Единственное место глобальных стилей
+  page.tsx              # Редирект → /login или /dashboard
+```
+
+## components/ — детально
+
+```
+components/
+  ui/                        # Только shadcn/ui
+                             # Добавлять: npx shadcn add <name>
+                             # Не трогать вручную
+  layout/
+    app-shell.tsx            # Навигация, sidebar, mobile header
+    page-header.tsx          # Переиспользовать на каждой странице (app)
+  estimates/
+    estimate-calculator.tsx  # НЕ ТРОГАТЬ
+    estimate-preview.tsx     # НЕ ТРОГАТЬ
+    estimate-status-badge.tsx
+  prices/
+    price-list.tsx
+  users/
+    users-table.tsx
+  shared/
+    copy-link-button.tsx
+```
+
+Правило: новые компоненты класть в соответствующий домен.
+Новый домен — создавать новую папку, не класть в корень components/.
+
+## lib/ — детально
+```
+lib/
+  prisma.ts         # Единственный PrismaClient — всегда импортировать отсюда
+  auth.ts           # NextAuth конфиг
+  session.ts        # Хелперы сессии
+  calc-estimate.ts  # Расчёт итогов сметы — НЕ ТРОГАТЬ
+  price-data.ts     # Fallback прайс — НЕ УДАЛЯТЬ, только расширять
+  utils.ts          # cn() и прочие утилиты
+```
+
+## prisma/ — детально
+```
+prisma/
+  schema.prisma     # Единственная схема БД
+  seed.ts           # Только пользователи — не смешивать с прайсом
+  seed-prices.ts    # Только прайс-данные
+  migrations/       # Не редактировать вручную
+```
+
+---
+
+# Модель данных (актуальная схема)
+
+**User**: id (cuid), login (unique), name, password (hash), role, → Estimate[]
+
+**Estimate**: id (cuid), publicId (unique, **nanoid**), title, clientName,
+clientCompany, note, discount, vatEnabled, priceMode (official|alt),
+status (draft|sent|accepted|rejected), total, authorId, → EstimateItem[]
+
+**EstimateItem**: id (cuid), serviceId, name, unit, price, qty, estimateId
+
+**ServiceCategory**: id (autoincrement), name (unique), order, isActive
+
+**Service**: id (autoincrement), categoryId, name, unit, priceBase,
+altPrice (опц., альтернативная цена из источника, не коэффициент от официальной),
+order, isActive — уникальный индекс (categoryId, name)
+
+> `publicId` — генерировать только через `nanoid`, не через uuid или cuid
+
+---
+
+# Роли и доступ
+
+| Роль | Доступ |
+|------|--------|
+| owner | Все сметы, пользователи, прайс-лист |
+| manager | Только свои сметы |
+
+- Проверка роли — и в `route.ts` (сервер), и в UI (редирект или скрытие)
+- Страницы `/prices` и `/users`: manager → редирект на `/dashboard`
+- Навигация: пункты «Прайс-лист» и «Пользователи» скрыты для manager
+
+---
+
+# Обязательные правила кода
+
+## Компоненты
+- Server Components по умолчанию
+- `'use client'` — только при необходимости (хуки, события, браузер API)
+- Новые компоненты — только в `components/`, не в `app/`
+- Бизнес-логика — только в `lib/`, не в компонентах
+- Каждая страница `(app)/*/page.tsx` — использует `<PageHeader>`
+
+## API
+- Все новые API — только в `app/api/`
+- Каждый `route.ts` — первым делом проверяет сессию через `lib/session.ts`
+- Prisma — только через `import { prisma } from '@/lib/prisma'`
+- Второй экземпляр PrismaClient — запрещён
+- Ошибки — возвращать `NextResponse.json({ error: '...' }, { status: N })`
+
+## Данные
+- `total` сметы — пересчитывается на сервере через `calcEstimate` из `lib/`
+- `publicId` — генерировать только через `nanoid`
+- альтернативная цена каталога — поле `Service.altPrice` (nullable), в смете режим `alt` берёт её при наличии
+
+## UI
+- Компоненты — только из `components/ui/` (shadcn)
+- Добавить новый shadcn-компонент: `npx shadcn add <name>`, не вручную
+- Сторонние UI-библиотеки — не добавлять без обсуждения
+- Цвета — только семантические токены темы, hex не хардкодить
+
+## Git и окружение
+- `.env` — не коммитить никогда
+- `.env.example` — обновлять при добавлении новых переменных
+- Импорты — через алиас `@/`
+
+---
+
+# Что нельзя трогать без явной задачи
+
+- `components/estimates/estimate-calculator.tsx`
+- `components/estimates/estimate-preview.tsx`
+- `lib/calc-estimate.ts`
+- `lib/price-data.ts` — только расширять, не удалять
+- `app/globals.css`
+- `components.json`
+- `tailwind.config.ts`
+- `prisma/seed.ts`
+- `middleware.ts`
+- `plans/` — вся папка
+- `docs/CLAUDE.md` и `docs/AGENTS.md`
+
+---
+
+# После каждой задачи обязательно
+
+1. `npm run build` — должен проходить без ошибок
+2. Вывести список всех созданных и изменённых файлов
+3. Если добавлена новая модель Prisma — напомнить про миграцию:
+   `npx prisma migrate dev --name <описание>`

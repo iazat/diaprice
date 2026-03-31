@@ -3,13 +3,57 @@ export type PriceItem = {
   name: string
   desc: string
   unit: string
+  /** Официальная / основная цена */
   price: number
+  /** Альтернативная цена из каталога (отдельное поле БД); если нет — при режиме «альт» используется официальная */
+  altPrice?: number | null
 }
 
 export type PriceCategory = {
   category: string
   emoji: string
   items: PriceItem[]
+}
+
+/** Ответ GET /api/categories (вложенные услуги) */
+export type ApiServiceCategory = {
+  id: number
+  name: string
+  order: number
+  isActive: boolean
+  services: {
+    id: number
+    name: string
+    unit: string
+    priceBase: number
+    altPrice: number | null
+    order: number
+    isActive: boolean
+  }[]
+}
+
+/**
+ * Преобразует каталог из API в формат прайса для EstimateCalculator (только активные).
+ */
+export function apiCategoriesToPriceList(rows: ApiServiceCategory[]): PriceCategory[] {
+  return rows
+    .filter((c) => c.isActive)
+    .sort((a, b) => a.order - b.order)
+    .map((cat) => ({
+      category: cat.name,
+      emoji: "📋",
+      items: cat.services
+        .filter((s) => s.isActive)
+        .sort((a, b) => a.order - b.order)
+        .map((s) => ({
+          id: String(s.id),
+          name: s.name,
+          desc: s.name,
+          unit: s.unit,
+          price: s.priceBase,
+          altPrice: s.altPrice ?? null,
+        })),
+    }))
 }
 
 /**
@@ -86,9 +130,15 @@ export const PRICE_LIST: PriceCategory[] = [
 ]
 
 /**
- * Applies alternative coefficient to official price.
+ * Цена строки в зависимости от режима сметы: альтернативная берётся из каталога, если задана; иначе официальная.
+ * Статичный прайс без altPrice ведёт себя как «только официальная» в обоих режимах.
  */
-export const getAltPrice = (price: number) => (price === 0 ? 0 : Math.round(price * 1.15))
+export function resolveItemPriceForMode(item: PriceItem, mode: "official" | "alt"): number {
+  if (mode === "official") return item.price
+  const a = item.altPrice
+  if (a != null && Number.isFinite(a) && a >= 0) return a
+  return item.price
+}
 
 /**
  * Formats numeric price to russian currency.
@@ -101,3 +151,34 @@ export const formatPrice = (value: number) =>
         currency: "RUB",
         maximumFractionDigits: 0,
       }).format(value)
+
+/**
+ * Активные категории и услуги из БД в формате статичного прайса.
+ * Пустой массив — вызывающий может сделать fallback на PRICE_LIST.
+ */
+export async function getPriceDataFromDB(): Promise<PriceCategory[]> {
+  const { prisma } = await import("@/lib/prisma")
+  const rows = await prisma.serviceCategory.findMany({
+    where: { isActive: true },
+    orderBy: { order: "asc" },
+    include: {
+      services: {
+        where: { isActive: true },
+        orderBy: { order: "asc" },
+      },
+    },
+  })
+  if (rows.length === 0) return []
+  return rows.map((cat) => ({
+    category: cat.name,
+    emoji: "📋",
+    items: cat.services.map((s) => ({
+      id: String(s.id),
+      name: s.name,
+      desc: s.name,
+      unit: s.unit,
+      price: s.priceBase,
+      altPrice: s.altPrice ?? null,
+    })),
+  }))
+}

@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation"
 import { auth, signOut } from "@/lib/auth"
-import { AppShell } from "@/components/app-shell"
+import { AppShell } from "@/components/layout/app-shell"
 
 /**
  * Authenticated app layout with role-aware navigation.

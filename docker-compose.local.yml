@@ -1,0 +1,66 @@
+name: dia-estimates-local
+
+# Локальный стек для Docker Desktop: PostgreSQL + Next.js (production build).
+# Запуск из корня репозитория:
+#   docker compose -f docker-compose.local.yml up --build
+# Остановка:
+#   docker compose -f docker-compose.local.yml down
+# Логи приложения:
+#   docker compose -f docker-compose.local.yml logs -f app
+#
+# Миграции: в образе нет node_modules/.bin — используем прямой вызов CLI (не npx prisma).
+# Первый запуск: после старта app выполнить сид с хоста (в образе нет ts-node для prisma/seed.ts):
+#   npm run seed:docker-desktop
+#   или см. README (сброс тома, если раньше кластер создавали с другим POSTGRES_USER / портом).
+#
+# ВАЖНО: данные в томе dia_estimates_local_pgdata инициализируются ОДИН раз. Если раньше
+# поднимали Postgres с пользователем dia и портом 5433, а теперь dia_user:5432 — без
+# удаления тома роль dia_user в старом кластере не появится → seed с dia_user падает.
+# Сброс: docker compose -f docker-compose.local.yml down -v
+#
+# AUTH_SECRET: общий дефолт для локали см. .env.example и README (после смены секрета — очистить cookies localhost).
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: dia-estimates-postgres-local
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: dia_user
+      POSTGRES_PASSWORD: dia_local_pass
+      POSTGRES_DB: dia_estimates
+    volumes:
+      - dia_estimates_local_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dia_user -d dia_estimates"]
+      interval: 3s
+      timeout: 5s
+      retries: 15
+      start_period: 10s
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: dia-estimates-app-local
+    restart: unless-stopped
+    ports:
+      - "3456:3456"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://dia_user:dia_local_pass@postgres:5432/dia_estimates
+      AUTH_SECRET: "${AUTH_SECRET:-WtX/WHKY+NcifVCaf32DxJMeaWxCH5e+CIDbON9iiD0=}"
+      NEXTAUTH_URL: "${NEXTAUTH_URL:-http://localhost:3456}"
+      PORT: "3456"
+      NODE_ENV: production
+    command:
+      - sh
+      - -c
+      - node node_modules/prisma/build/index.js migrate deploy && exec node server.js
+
+volumes:
+  dia_estimates_local_pgdata:

@@ -1,0 +1,20 @@
+# ---- Добавить в существующий Caddyfile на сервере ----
+dia.yourdomain.com {
+  reverse_proxy dia-estimates-app:3456
+
+  # Кэш статики Next.js
+  @static path /_next/static/*
+  handle @static {
+    reverse_proxy dia-estimates-app:3456
+    header Cache-Control "public, max-age=31536000, immutable"
+  }
+
+  # Логи
+  log {
+    output file /var/log/caddy/dia-estimates.log {
+      roll_size 10mb
+      roll_keep 5
+    }
+  }
+}
+# ---- Конец блока ----

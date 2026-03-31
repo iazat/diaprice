@@ -8,18 +8,44 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
 model User {
-  id        String     @id @default(cuid())
-  login     String     @unique
+  id        String   @id @default(cuid())
+  login     String   @unique
   name      String
   password  String
-  role      String     @default("manager")
-  createdAt DateTime   @default(now())
-  estimates Estimate[]
+  role      String   @default("manager")
+  createdAt DateTime @default(now())
+
+  estimates              Estimate[]
+  aiPriceImportSnapshots AiPriceImportSnapshot[]
+  importSessions         ImportSession[]
+}
+
+// Снимок сырого ИИ-импорта (богатые поля только в JSON); маппинг в каталог по политике при commit.
+model AiPriceImportSnapshot {
+  id                   String   @id @default(cuid())
+  sourceName           String   @default("")
+  requestedAdapter     String
+  effectiveAdapter     String
+  usedFallbackToMock   Boolean  @default(false)
+  fallbackReason       String?
+  mappingPolicy        String
+  allowLowConfidence   Boolean  @default(false)
+  rowsJson            Json
+  committedStagedJson Json? // аудит: выбор оператора, override, autoMappedPrice, appliedToCatalog
+  globalWarningsJson   Json
+  importedCount        Int      @default(0)
+  skippedCount         Int      @default(0)
+  skipReasonsJson      Json?
+  createdAt            DateTime @default(now())
+  createdByUserId      String
+  createdBy            User     @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+
+  @@index([createdByUserId])
 }
 
 model Estimate {
@@ -50,4 +76,81 @@ model EstimateItem {
   qty        Int      @default(1)
   estimate   Estimate @relation(fields: [estimateId], references: [id], onDelete: Cascade)
   estimateId String
+}
+
+model ServiceCategory {
+  id        Int       @id @default(autoincrement())
+  name      String    @unique
+  order     Int       @default(0)
+  isActive  Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  services  Service[]
+}
+
+model Service {
+  id         Int             @id @default(autoincrement())
+  categoryId Int
+  category   ServiceCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  name       String
+  unit       String          @default("шт")
+  priceBase  Float
+  /// Альтернативная цена (например для постоянных клиентов), из отдельной колонки источника; не коэффициент от официальной
+  altPrice   Float?
+  order      Int             @default(0)
+  isActive   Boolean         @default(true)
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+
+  @@unique([categoryId, name])
+}
+
+model ImportSession {
+  id             String            @id @default(cuid())
+  sourceType     String            @default("google_doc")
+  sourceUrl      String
+  sourceTitle    String?
+  rawText        String
+  status         String            @default("draft")
+  parserVersion  String            @default("google-doc-v1")
+  summaryJson    Json
+  finalizedAt    DateTime?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  createdByUserId String
+  createdBy      User              @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+  items          ImportSessionItem[]
+
+  @@index([createdByUserId])
+  @@index([status])
+}
+
+model ImportSessionItem {
+  id                    String        @id @default(cuid())
+  sessionId             String
+  session               ImportSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  orderIndex            Int
+  sourceText            String
+  parsedJson            Json
+  categoryName          String
+  serviceName           String
+  description           String?
+  unit                  String
+  price                 Float?
+  serviceType           String        @default("fixed")
+  status                String        @default("draft")
+  comment               String?
+  confidence            Float         @default(0.5)
+  needsReview           Boolean       @default(true)
+  reviewReason          String?
+  duplicateServiceId    Int?
+  duplicateServiceName  String?
+  chosenAction          String        @default("import_new")
+  chosenExistingServiceId Int?
+  approved              Boolean       @default(false)
+  skipped               Boolean       @default(false)
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+
+  @@index([sessionId, orderIndex])
 }
