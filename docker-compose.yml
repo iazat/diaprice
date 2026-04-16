@@ -8,11 +8,14 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: ${DATABASE_URL}
+      # Если DIRECT_URL не задан в .env, подставляется DATABASE_URL (локальный Postgres / без pooler).
+      DIRECT_URL: ${DIRECT_URL:-${DATABASE_URL}}
       AUTH_SECRET: ${AUTH_SECRET}
       NEXTAUTH_URL: ${NEXTAUTH_URL}
       PORT: "3456"
     # Порт НЕ открываем наружу — только внутри сети
     # Caddy обращается к app:3456 внутри сети
+    # БД: Neon (или другой внешний Postgres) — отдельного db-сервиса в compose нет
     networks:
       - internal
       - rovno_network

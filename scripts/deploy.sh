@@ -23,6 +23,9 @@ set -a
 source .env
 set +a
 
+# Neon: pooled DATABASE_URL + direct DIRECT_URL. Без Neon можно оставить DIRECT_URL пустым — подставим DATABASE_URL.
+export DIRECT_URL="${DIRECT_URL:-$DATABASE_URL}"
+
 # Обязательные переменные для прод-деплоя
 required_vars=("DATABASE_URL" "AUTH_SECRET" "NEXTAUTH_URL" "DOCKER_NETWORK")
 for var_name in "${required_vars[@]}"; do
@@ -44,13 +47,19 @@ docker compose "${COMPOSE_ENV[@]}" build --no-cache
 echo "[2/5] Применение миграций Prisma..."
 docker compose "${COMPOSE_ENV[@]}" run --rm \
   -e DATABASE_URL="$DATABASE_URL" \
+  -e DIRECT_URL="$DIRECT_URL" \
   app sh -c "node node_modules/prisma/build/index.js migrate deploy"
 
 echo "[3/5] Seed (только при первом деплое)..."
-docker compose "${COMPOSE_ENV[@]}" run --rm \
-  -e DATABASE_URL="$DATABASE_URL" \
-  app sh -c "npx prisma db seed" \
-  || echo "Seed пропущен (уже выполнен)"
+if [ "${SKIP_PRISMA_SEED:-0}" = "1" ]; then
+  echo "SKIP_PRISMA_SEED=1 — prisma db seed пропущен (восстановление из дампа / миграция БД)."
+else
+  docker compose "${COMPOSE_ENV[@]}" run --rm \
+    -e DATABASE_URL="$DATABASE_URL" \
+    -e DIRECT_URL="$DIRECT_URL" \
+    app sh -c "npx prisma db seed" \
+    || echo "Seed пропущен (уже выполнен)"
+fi
 
 echo "[4/5] Запуск приложения..."
 docker compose "${COMPOSE_ENV[@]}" up -d
@@ -60,7 +69,8 @@ sleep 3
 docker compose "${COMPOSE_ENV[@]}" ps
 
 echo "========================================"
-echo "  Готово! Добавь блок из scripts/Caddyfile.snippet"
-echo "  в /etc/caddy/Caddyfile на сервере"
-echo "  и выполни: docker exec rovno-caddy-prod caddy reload"
+echo "  Готово! Reverse proxy: см. scripts/Caddyfile.snippet"
+echo "  Если Caddy уже в контейнере — правьте конфиг ВНУТРИ него и reload"
+echo "  (путь к Caddyfile см. docs/migration-to-new-server.md, раздел Caddy)."
+echo "  Пример reload: docker exec REPLACE_CADDY_CONTAINER caddy reload --config /etc/caddy/Caddyfile"
 echo "========================================"

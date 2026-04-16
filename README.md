@@ -19,7 +19,7 @@ Next.js 16 · React 19 · Prisma 5 · PostgreSQL · NextAuth v5 · shadcn/ui · 
 
 ### Вариант A: Node на машине (только Postgres в Docker)
 
-1. `cp .env.example .env` — укажи `DATABASE_URL`, `AUTH_SECRET`, `NEXTAUTH_URL` (для локали: `http://localhost:3456`).
+1. `cp .env.example .env` — укажи `DATABASE_URL`, `DIRECT_URL` (локально обычно совпадает с `DATABASE_URL`), `AUTH_SECRET`, `NEXTAUTH_URL` (для локали: `http://localhost:3456`).
 2. Подними только Postgres из того же compose, что и для Docker Desktop:  
    `docker compose -f docker-compose.local.yml up -d postgres`  
    На хосте: `DATABASE_URL=postgresql://dia_user:dia_local_pass@127.0.0.1:5432/dia_estimates` (порт **5432**).
@@ -34,6 +34,7 @@ Next.js 16 · React 19 · Prisma 5 · PostgreSQL · NextAuth v5 · shadcn/ui · 
 | Переменная | Значение |
 |------------|----------|
 | `DATABASE_URL` (внутри Docker) | `postgresql://dia_user:dia_local_pass@postgres:5432/dia_estimates` |
+| `DIRECT_URL` (внутри Docker)   | То же, что `DATABASE_URL` (локальный Postgres без pooler) |
 | `AUTH_SECRET` | Фиксированный локальный секрет (тот же, что в `.env.example` и дефолт в compose); переопределение через `.env` / `export` в каталоге запуска compose |
 | `NEXTAUTH_URL` | `http://localhost:3456` |
 | Postgres на хосте | `localhost:5432` (логин `dia_user` / пароль `dia_local_pass`, БД `dia_estimates`) |
@@ -135,30 +136,36 @@ DATABASE_URL="postgresql://dia_user:dia_local_pass@127.0.0.1:5432/dia_estimates"
 
 ## Деплой на сервер (Ubuntu + Docker + Caddy)
 
-### Предварительно на сервере
+Перенос production на другой сервер (экспорт БД, импорт, Caddy без второго прокси, smoke-тесты): см. **[docs/migration-to-new-server.md](./docs/migration-to-new-server.md)**.
 
-Создать БД в существующем postgres:
+### База данных: Neon (текущий production)
 
-```bash
-docker exec -it rovno-postgres-prod psql -U postgres -c "
-  CREATE USER dia_user WITH PASSWORD 'STRONG_PASSWORD';
-  CREATE DATABASE dia_estimates OWNER dia_user;
-  GRANT ALL PRIVILEGES ON DATABASE dia_estimates TO dia_user;
-"
-```
+Приложение подключается к **Neon PostgreSQL** по сети из контейнера `dia-estimates-app`. Отдельный контейнер Postgres в `docker-compose.yml` **не** поднимается.
 
-Узнать имя docker-сети:
+В `.env` на сервере:
+
+- `DATABASE_URL` — **pooled** строка Neon (runtime).
+- `DIRECT_URL` — **direct** строка Neon (миграции Prisma, `migrate deploy`). Если не задать, `scripts/deploy.sh` подставит значение `DATABASE_URL` (удобно только для не-pooler окружений).
+- `AUTH_SECRET`, `NEXTAUTH_URL` (например `https://smeta.dia-ru.ru`), `DOCKER_NETWORK` — как раньше.
+
+После импорта production-данных в Neon перед деплоем выставьте `SKIP_PRISMA_SEED=1`, чтобы не запускать `prisma db seed` поверх живых данных.
+
+### Предварительно на сервере (старый вариант: Postgres в Docker)
+
+Если когда-либо снова понадобится БД в контейнере на том же хосте, создайте пользователя и БД вручную в своём Postgres; для Neon этот шаг не нужен.
+
+Узнать имя docker-сети для Caddy и приложения:
 
 ```bash
 docker network ls
-docker inspect rovno-postgres-prod | grep -i network
+docker inspect deploy-caddy-1 --format '{{json .NetworkSettings.Networks}}'
 ```
 
 ### Первый деплой
 
 ```bash
-git clone <repo> /opt/dia-estimates
-cd /opt/dia-estimates
+git clone https://github.com/iazat/diaprice.git /opt/diaprice
+cd /opt/diaprice
 cp .env.example .env && nano .env
 chmod +x scripts/*.sh
 ./scripts/deploy.sh
@@ -166,16 +173,19 @@ chmod +x scripts/*.sh
 
 Перед запуском `deploy.sh` в `.env` должны быть заданы минимум:
 
-- `DATABASE_URL` — строка подключения к production PostgreSQL
+- `DATABASE_URL` — Neon pooled (или другой PostgreSQL для runtime)
+- `DIRECT_URL` — Neon direct (рекомендуется; иначе см. подстановку в `scripts/deploy.sh`)
 - `AUTH_SECRET` — секрет NextAuth (стабильный, не менять между рестартами без очистки сессий)
 - `NEXTAUTH_URL` — внешний URL приложения (https://...)
-- `DOCKER_NETWORK` — имя внешней docker-сети, в которой уже живут Caddy/Postgres
+- `DOCKER_NETWORK` — имя внешней docker-сети, в которой уже живут Caddy и приложение (например `deploy_internal`)
 
-Добавить блок из `scripts/Caddyfile.snippet` в `/etc/caddy/Caddyfile`, затем перезагрузить Caddy:
+Добавить блок из `scripts/Caddyfile.snippet` в конфигурацию **вашего** Caddy (часто файл внутри контейнера, а не на хосте), затем перезагрузить Caddy. Подставьте домен вместо `REPLACE_PRODUCTION_HOST` и имя контейнера:
 
 ```bash
-docker exec rovno-caddy-prod caddy reload --config /etc/caddy/Caddyfile
+docker exec REPLACE_CADDY_CONTAINER caddy reload --config /etc/caddy/Caddyfile
 ```
+
+Если Caddy уже развёрнут отдельным стеком (`deploy-caddy-1` и т.д.), не поднимайте второй публичный reverse proxy — расширьте существующий конфиг; шаги в `docs/migration-to-new-server.md`.
 
 ### Обновление
 
@@ -185,14 +195,18 @@ git pull && ./scripts/deploy.sh
 
 ### Автобэкап (cron)
 
+`scripts/backup.sh` рассчитан на `docker exec` в контейнер **self-hosted** Postgres. Для **Neon** используйте встроенные бэкапы/Point-in-Time Recovery в консоли Neon, а не этот cron.
+
+Если БД всё ещё в Docker-контейнере на сервере:
+
 ```bash
 crontab -e
 ```
 
-Добавить:
+Добавить (путь к деплою поправьте при необходимости):
 
 ```cron
-0 3 * * * cd /opt/dia-estimates && ./scripts/backup.sh >> ./backups/cron.log 2>&1
+0 3 * * * cd /opt/diaprice && ./scripts/backup.sh >> ./backups/cron.log 2>&1
 ```
 
 ## Импорт прайса

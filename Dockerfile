@@ -12,6 +12,11 @@ RUN apk add --no-cache libc6-compat openssl
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+# Prisma generate reads DATABASE_URL + DIRECT_URL from schema; build-time placeholders only.
+ARG DATABASE_URL="postgresql://prisma:prisma@127.0.0.1:5432/prisma"
+ARG DIRECT_URL="postgresql://prisma:prisma@127.0.0.1:5432/prisma"
+ENV DATABASE_URL=$DATABASE_URL
+ENV DIRECT_URL=$DIRECT_URL
 RUN npx prisma generate
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build

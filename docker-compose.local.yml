@@ -53,6 +53,7 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgresql://dia_user:dia_local_pass@postgres:5432/dia_estimates
+      DIRECT_URL: postgresql://dia_user:dia_local_pass@postgres:5432/dia_estimates
       AUTH_SECRET: "${AUTH_SECRET:-WtX/WHKY+NcifVCaf32DxJMeaWxCH5e+CIDbON9iiD0=}"
       NEXTAUTH_URL: "${NEXTAUTH_URL:-http://localhost:3456}"
       PORT: "3456"
