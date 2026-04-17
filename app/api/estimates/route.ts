@@ -17,9 +17,20 @@ export async function GET(req: NextRequest) {
   if (status) where.status = status
   if (session.user.role !== "owner") where.authorId = session.user.id
 
+  const isOwner = session.user.role === "owner"
   const estimates = await prisma.estimate.findMany({
     where,
-    include: { author: { select: { name: true } } },
+    select: {
+      id: true,
+      publicId: true,
+      title: true,
+      clientName: true,
+      clientCompany: true,
+      total: true,
+      status: true,
+      createdAt: true,
+      ...(isOwner ? { author: { select: { name: true } } } : {}),
+    },
     orderBy: { createdAt: "desc" },
   })
 
