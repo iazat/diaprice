@@ -6,7 +6,11 @@ import { useParams, useRouter } from "next/navigation"
 import { ArrowLeft, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import { EstimateCalculator } from "@/components/estimates/estimate-calculator"
-import { EstimatePreview } from "@/components/estimates/estimate-preview"
+import {
+  EstimatePreview,
+  ESTIMATE_PREVIEW_COMPANY_FALLBACK,
+  type EstimatePreviewCompany,
+} from "@/components/estimates/estimate-preview"
 import { EstimateStatusBadge } from "@/components/estimates/estimate-status-badge"
 import { CopyLinkButton } from "@/components/shared/copy-link-button"
 import { calcEstimate } from "@/lib/calc-estimate"
@@ -23,6 +27,24 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog"
 import { PageHeader } from "@/components/layout/page-header"
+
+/** Маппинг ответа GET /api/company-settings в поля предпросмотра КП. */
+function mapCompanySettingsJson(data: Record<string, unknown>): EstimatePreviewCompany {
+  const s = (key: string) => String(data[key] ?? "")
+  return {
+    logoUrl: s("logoUrl"),
+    companyName: s("companyName"),
+    legalName: s("legalName"),
+    phone: s("phone"),
+    email: s("email"),
+    website: s("website"),
+    address: s("address"),
+    contactPerson: s("contactPerson"),
+    contactPosition: s("contactPosition"),
+    requisitesText: s("requisitesText"),
+    footerText: s("footerText"),
+  }
+}
 
 type EstimateData = {
   id: string
@@ -55,6 +77,7 @@ export default function EstimateDetailsPage() {
   const [me, setMe] = useState<{ id: string; role: string } | null>(null)
   const [priceCatalog, setPriceCatalog] = useState<PriceCategory[] | null>(null)
   const [estimateDirty, setEstimateDirty] = useState(false)
+  const [company, setCompany] = useState<EstimatePreviewCompany>(ESTIMATE_PREVIEW_COMPANY_FALLBACK)
 
   useEffect(() => {
     if (!estimateDirty) return
@@ -92,8 +115,18 @@ export default function EstimateDetailsPage() {
     if (!estimateId) return
     async function load() {
       setLoading(true)
-      const [meRes, estRes] = await Promise.all([fetch("/api/me"), fetch(`/api/estimates/${estimateId}`)])
+      const [meRes, estRes, compRes] = await Promise.all([
+        fetch("/api/me"),
+        fetch(`/api/estimates/${estimateId}`),
+        fetch("/api/company-settings"),
+      ])
       if (meRes.ok) setMe(await meRes.json())
+      if (compRes.ok) {
+        const raw = (await compRes.json()) as Record<string, unknown>
+        setCompany(mapCompanySettingsJson(raw))
+      } else {
+        setCompany(ESTIMATE_PREVIEW_COMPANY_FALLBACK)
+      }
       if (estRes.ok) {
         setEstimate(await estRes.json())
       } else {
@@ -217,6 +250,7 @@ export default function EstimateDetailsPage() {
           ) : (
             <EstimateCalculator
               priceList={priceCatalog}
+              company={company}
               initialData={{
                 id: estimate.id,
                 title: estimate.title,
@@ -242,8 +276,12 @@ export default function EstimateDetailsPage() {
             />
           )}
         </TabsContent>
-        <TabsContent value="preview">
+        <TabsContent value="preview" className="space-y-2">
+          <p className="text-xs text-muted-foreground">
+            Реквизиты и подвал документа — из глобальных настроек компании.
+          </p>
           <EstimatePreview
+            company={company}
             estimate={{
               title: estimate.title,
               clientName: estimate.clientName,

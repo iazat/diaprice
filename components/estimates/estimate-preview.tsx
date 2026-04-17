@@ -20,21 +20,60 @@ export type PreviewEstimate = {
   total: number
 }
 
+/** Поля компании для шапки/подвала КП (без HTML, только текст). */
+export type EstimatePreviewCompany = {
+  logoUrl: string
+  companyName: string
+  legalName: string
+  phone: string
+  email: string
+  website: string
+  address: string
+  contactPerson: string
+  contactPosition: string
+  requisitesText: string
+  footerText: string
+}
+
+/** Запасной профиль, если API недоступен (совпадает с логикой getCompanyProfile). */
+export const ESTIMATE_PREVIEW_COMPANY_FALLBACK: EstimatePreviewCompany = {
+  logoUrl: "",
+  companyName: "Студия ДИА",
+  legalName: "",
+  phone: "",
+  email: "",
+  website: "",
+  address: "",
+  contactPerson: "",
+  contactPosition: "",
+  requisitesText: "",
+  footerText: "Студия ДИА · Документ сформирован автоматически",
+}
+
 /**
  * Printable commercial proposal preview document.
  */
 export function EstimatePreview({
   estimate,
+  company,
   onSave,
   isSaving = false,
   documentClassName,
 }: {
   estimate: PreviewEstimate
+  company: EstimatePreviewCompany
   onSave?: () => void
   isSaving?: boolean
   documentClassName?: string
 }) {
   const today = new Date().toLocaleDateString("ru-RU")
+  const hasContacts =
+    company.phone.trim() ||
+    company.email.trim() ||
+    company.website.trim() ||
+    company.address.trim() ||
+    company.contactPerson.trim() ||
+    company.contactPosition.trim()
 
   return (
     <div className="print:p-0">
@@ -54,13 +93,41 @@ export function EstimatePreview({
           documentClassName
         )}
       >
-        <div className="mb-6 flex items-start justify-between border-b pb-4">
-          <div>
-            <div className="mb-1 text-lg font-bold">Студия ДИА</div>
-            <div className="text-2xl font-semibold">Коммерческое предложение</div>
-            <div className="mt-1 text-sm text-muted-foreground">{estimate.title}</div>
+        <div className="mb-6 flex items-start justify-between gap-4 border-b pb-4">
+          <div className="flex min-w-0 flex-1 gap-3">
+            {company.logoUrl.trim() ? (
+              // eslint-disable-next-line @next/next/no-img-element -- внешние logoUrl без настройки remotePatterns
+              <img
+                src={company.logoUrl.trim()}
+                alt=""
+                className="h-12 w-auto max-w-[140px] shrink-0 object-contain"
+              />
+            ) : null}
+            <div className="min-w-0">
+              <div className="text-lg font-bold">{company.companyName.trim() || "—"}</div>
+              {company.legalName.trim() ? (
+                <div className="text-sm text-muted-foreground whitespace-pre-wrap">{company.legalName}</div>
+              ) : null}
+              <div className="mt-1 text-2xl font-semibold">Коммерческое предложение</div>
+              <div className="mt-1 text-sm text-muted-foreground">{estimate.title}</div>
+              {hasContacts ? (
+                <div className="mt-2 space-y-0.5 text-sm text-muted-foreground">
+                  {company.contactPerson.trim() || company.contactPosition.trim() ? (
+                    <div>
+                      {[company.contactPerson.trim(), company.contactPosition.trim()].filter(Boolean).join(", ")}
+                    </div>
+                  ) : null}
+                  {company.phone.trim() ? <div>{company.phone.trim()}</div> : null}
+                  {company.email.trim() ? <div>{company.email.trim()}</div> : null}
+                  {company.website.trim() ? <div className="break-all">{company.website.trim()}</div> : null}
+                  {company.address.trim() ? (
+                    <div className="whitespace-pre-wrap">{company.address.trim()}</div>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
           </div>
-          <div className="text-right text-sm">
+          <div className="shrink-0 text-right text-sm">
             <div>Дата: {today}</div>
             <div className="text-muted-foreground">Действительно 14 дней</div>
           </div>
@@ -131,13 +198,22 @@ export function EstimatePreview({
         {(estimate.note ?? "").trim() && (
           <div className="mt-6 border-t pt-4 text-sm">
             <div className="mb-1 font-medium">Примечание</div>
-            <div>{estimate.note}</div>
+            <div className="whitespace-pre-wrap">{estimate.note}</div>
           </div>
         )}
 
-        <div className="mt-8 border-t pt-3 text-center text-xs text-muted-foreground">
-          Студия ДИА · Документ сформирован автоматически
-        </div>
+        {company.requisitesText.trim() ? (
+          <div className="mt-6 border-t pt-4 text-sm">
+            <div className="mb-1 font-medium">Реквизиты</div>
+            <div className="whitespace-pre-wrap text-muted-foreground">{company.requisitesText.trim()}</div>
+          </div>
+        ) : null}
+
+        {company.footerText.trim() ? (
+          <div className="mt-8 border-t pt-3 text-center text-xs text-muted-foreground whitespace-pre-wrap">
+            {company.footerText.trim()}
+          </div>
+        ) : null}
       </div>
     </div>
   )

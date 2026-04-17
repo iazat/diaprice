@@ -18,7 +18,11 @@ import { Separator } from "@/components/ui/separator"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
 import { EstimateCatalogPanel } from "@/components/estimates/estimate-catalog-panel"
-import { EstimatePreview } from "@/components/estimates/estimate-preview"
+import {
+  EstimatePreview,
+  ESTIMATE_PREVIEW_COMPANY_FALLBACK,
+  type EstimatePreviewCompany,
+} from "@/components/estimates/estimate-preview"
 import { cn } from "@/lib/utils"
 
 /** Строка сметы: из прайса (serviceId) или вручную (serviceId null, стабильный localId). */
@@ -51,6 +55,8 @@ type Props = {
   mode?: "new" | "edit"
   /** Уведомление родителя о несохранённых изменениях (beforeunload) */
   onDirtyChange?: (dirty: boolean) => void
+  /** Глобальный профиль компании для предпросмотра КП; иначе запасной вариант. */
+  company?: EstimatePreviewCompany
 }
 
 type EstimateFormData = {
@@ -85,7 +91,8 @@ function normalizeLineItems(
 /**
  * Main estimate editor with price list and sticky totals sidebar.
  */
-export function EstimateCalculator({ priceList, initialData, mode = "new", onDirtyChange }: Props) {
+export function EstimateCalculator({ priceList, initialData, mode = "new", onDirtyChange, company }: Props) {
+  const previewCompany = company ?? ESTIMATE_PREVIEW_COMPANY_FALLBACK
   const catalog = priceList ?? PRICE_LIST
   const router = useRouter()
   const [isSaving, setIsSaving] = useState(false)
@@ -508,10 +515,14 @@ export function EstimateCalculator({ priceList, initialData, mode = "new", onDir
               <SheetContent className="w-full overflow-auto data-[side=right]:sm:w-[50vw] data-[side=right]:sm:max-w-[50vw]">
                 <SheetHeader>
                   <SheetTitle>Предпросмотр КП</SheetTitle>
+                  <p className="text-left text-xs font-normal text-muted-foreground">
+                    Реквизиты и подвал документа — из глобальных настроек компании.
+                  </p>
                 </SheetHeader>
                 <div className="mt-4">
                   <EstimatePreview
                     key={previewSheetTick}
+                    company={previewCompany}
                     onSave={onSave}
                     isSaving={isSaving}
                     documentClassName="max-w-none w-full"
