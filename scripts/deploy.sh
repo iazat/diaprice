@@ -42,7 +42,13 @@ echo "[0/5] Проверка docker compose конфигурации..."
 docker compose "${COMPOSE_ENV[@]}" config >/dev/null
 
 echo "[1/5] Сборка Docker-образа..."
-docker compose "${COMPOSE_ENV[@]}" build --no-cache
+if [ "${FORCE_DOCKER_NO_CACHE:-0}" = "1" ]; then
+  echo "Docker build: режим без кэша (--no-cache), FORCE_DOCKER_NO_CACHE=1"
+  docker compose "${COMPOSE_ENV[@]}" build --no-cache
+else
+  echo "Docker build: режим с кэшем слоёв (по умолчанию)"
+  docker compose "${COMPOSE_ENV[@]}" build
+fi
 
 echo "[2/5] Применение миграций Prisma..."
 docker compose "${COMPOSE_ENV[@]}" run --rm \
