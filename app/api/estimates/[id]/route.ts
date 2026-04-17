@@ -15,6 +15,21 @@ async function canAccessEstimate(estimateId: string, userId: string, role: strin
   return { estimate, allowed: role === "owner" || estimate.authorId === userId }
 }
 
+/**
+ * Same access rules as canAccessEstimate, without loading items (for lightweight PATCH).
+ */
+async function canAccessEstimateLight(estimateId: string, userId: string, role: string) {
+  const row = await prisma.estimate.findUnique({
+    where: { id: estimateId },
+    select: { id: true, authorId: true },
+  })
+  if (!row) return { allowed: false as const, exists: false as const }
+  return {
+    allowed: role === "owner" || row.authorId === userId,
+    exists: true as const,
+  }
+}
+
 export async function GET(_: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { session, error } = await requireAuth()
   if (error || !session) return error
@@ -25,6 +40,32 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ id: st
   if (!access.allowed) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
 
   return NextResponse.json(access.estimate)
+}
+
+/**
+ * Updates only estimate status (no item rewrite, small payload).
+ */
+export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { session, error } = await requireAuth()
+  if (error || !session) return error
+  const { id } = await params
+
+  const access = await canAccessEstimateLight(id, session.user.id, session.user.role)
+  if (!access.exists) return NextResponse.json({ error: "Not found" }, { status: 404 })
+  if (!access.allowed) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+
+  const body = (await req.json()) as { status?: unknown }
+  if (typeof body.status !== "string") {
+    return NextResponse.json({ error: "status must be a string" }, { status: 400 })
+  }
+
+  const updated = await prisma.estimate.update({
+    where: { id },
+    data: { status: body.status },
+    select: { id: true, status: true },
+  })
+
+  return NextResponse.json(updated)
 }
 
 export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {

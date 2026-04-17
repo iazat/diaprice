@@ -114,9 +114,9 @@ export default function EstimateDetailsPage() {
     const previous = estimate.status
     setEstimate((prev) => (prev ? { ...prev, status } : prev))
     const response = await fetch(`/api/estimates/${estimate.id}`, {
-      method: "PUT",
+      method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...estimate, status }),
+      body: JSON.stringify({ status }),
     })
     if (!response.ok) {
       setEstimate((prev) => (prev ? { ...prev, status: previous } : prev))
