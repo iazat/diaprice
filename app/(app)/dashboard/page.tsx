@@ -20,27 +20,38 @@ export default async function DashboardPage() {
   if (!userId) redirect("/login")
   const where = isOwner ? {} : { authorId: userId }
 
-  const [estimates, recent] = await Promise.all([
-    prisma.estimate.findMany({
-      where,
-      select: { status: true, total: true },
-    }),
-    prisma.estimate.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-      take: 5,
-      include: { author: { select: { name: true } } },
-    }),
-  ])
+  const [totalCount, sentCount, acceptedCount, acceptedSumAgg, recent] =
+    await Promise.all([
+      prisma.estimate.count({ where }),
+      prisma.estimate.count({ where: { ...where, status: "sent" } }),
+      prisma.estimate.count({ where: { ...where, status: "accepted" } }),
+      prisma.estimate.aggregate({
+        where: { ...where, status: "accepted" },
+        _sum: { total: true },
+      }),
+      prisma.estimate.findMany({
+        where,
+        orderBy: { createdAt: "desc" },
+        take: 5,
+        select: {
+          id: true,
+          title: true,
+          clientName: true,
+          clientCompany: true,
+          total: true,
+          status: true,
+          createdAt: true,
+          ...(isOwner ? { author: { select: { name: true } } } : {}),
+        },
+      }),
+    ])
 
-  const acceptedTotal = estimates
-    .filter((e) => e.status === "accepted")
-    .reduce((s, e) => s + (e.total ?? 0), 0)
+  const acceptedTotal = acceptedSumAgg._sum.total ?? 0
 
   const stats = [
     {
       title: "Всего смет",
-      value: String(estimates.length),
+      value: String(totalCount),
       icon: FileText,
       desc: isOwner ? "По всем менеджерам" : "Ваши сметы",
       color: "text-foreground",
@@ -48,7 +59,7 @@ export default async function DashboardPage() {
     },
     {
       title: "Отправлено",
-      value: String(estimates.filter((e) => e.status === "sent").length),
+      value: String(sentCount),
       icon: Send,
       desc: "Ожидают ответа",
       color: "text-primary",
@@ -56,7 +67,7 @@ export default async function DashboardPage() {
     },
     {
       title: "Принято",
-      value: String(estimates.filter((e) => e.status === "accepted").length),
+      value: String(acceptedCount),
       icon: CheckCircle,
       desc: "Успешных сделок",
       color: "text-green-700 dark:text-green-400",
