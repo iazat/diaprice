@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState, type SetStateAction } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react"
 import { nanoid } from "nanoid"
 import { Search, X, Loader2, PanelRightClose, PanelRightOpen, Trash2 } from "lucide-react"
 import { useRouter } from "next/navigation"
@@ -60,7 +60,6 @@ type EstimateFormData = {
   title: string
   clientName: string
   clientCompany: string
-  intro: string
   note: string
   discount: number
   vatEnabled: boolean
@@ -99,6 +98,10 @@ export function EstimateCalculator({ priceList, initialData, mode = "new", onDir
   const [rightPanelVisible, setRightPanelVisible] = useState(true)
   const [formSheetOpen, setFormSheetOpen] = useState(false)
   const [search, setSearch] = useState("")
+  /** Введение в КП: отдельно от form, чтобы не дергать весь редактор на каждый символ */
+  const introTextareaRef = useRef<HTMLTextAreaElement | null>(null)
+  /** Перерисовка предпросмотра при открытии Sheet — читаем актуальный intro из ref */
+  const [previewSheetTick, setPreviewSheetTick] = useState(0)
   const [form, setForm] = useState<EstimateFormData>(
     initialData
       ? {
@@ -106,7 +109,6 @@ export function EstimateCalculator({ priceList, initialData, mode = "new", onDir
           title: initialData.title,
           clientName: initialData.clientName,
           clientCompany: initialData.clientCompany,
-          intro: initialData.intro ?? "",
           note: initialData.note,
           discount: initialData.discount,
           vatEnabled: initialData.vatEnabled,
@@ -118,7 +120,6 @@ export function EstimateCalculator({ priceList, initialData, mode = "new", onDir
           title: "",
           clientName: "",
           clientCompany: "",
-          intro: "",
           note: "",
           discount: 0,
           vatEnabled: false,
@@ -126,6 +127,12 @@ export function EstimateCalculator({ priceList, initialData, mode = "new", onDir
           items: [],
         }
   )
+
+  useEffect(() => {
+    const el = introTextareaRef.current
+    if (!el) return
+    el.value = initialData?.intro ?? ""
+  }, [initialData?.id])
 
   /** Любое изменение формы помечает черновик как изменённый */
   const updateForm = useCallback((updater: SetStateAction<EstimateFormData>) => {
@@ -273,7 +280,7 @@ export function EstimateCalculator({ priceList, initialData, mode = "new", onDir
         title: form.title,
         clientName: form.clientName,
         clientCompany: form.clientCompany,
-        intro: form.intro,
+        intro: introTextareaRef.current?.value ?? "",
         note: form.note,
         discount: form.discount,
         vatEnabled: form.vatEnabled,
@@ -322,11 +329,11 @@ export function EstimateCalculator({ priceList, initialData, mode = "new", onDir
 
   function resetAll() {
     setIsDirty(true)
+    if (introTextareaRef.current) introTextareaRef.current.value = ""
     setForm((prev) => ({
       title: "",
       clientName: "",
       clientCompany: "",
-      intro: "",
       note: "",
       discount: 0,
       vatEnabled: false,
@@ -353,10 +360,11 @@ export function EstimateCalculator({ priceList, initialData, mode = "new", onDir
             <div className="space-y-2">
               <Label>Пояснение в начале КП</Label>
               <Textarea
+                ref={introTextareaRef}
                 className="min-h-[72px] resize-y"
                 placeholder="Введение или комментарий к документу — отображается в КП перед таблицей"
-                value={form.intro}
-                onChange={(event) => updateForm((prev) => ({ ...prev, intro: event.target.value }))}
+                defaultValue={initialData?.intro ?? ""}
+                onChange={() => setIsDirty(true)}
               />
             </div>
             <div className="space-y-2">
@@ -475,7 +483,11 @@ export function EstimateCalculator({ priceList, initialData, mode = "new", onDir
                 {isSaving ? "Сохранение…" : mode === "edit" ? "Сохранить изменения" : "Сохранить смету"}
               </Button>
             </div>
-            <Sheet>
+            <Sheet
+              onOpenChange={(open) => {
+                if (open) setPreviewSheetTick((t) => t + 1)
+              }}
+            >
               <SheetTrigger asChild>
                 <Button className="w-full" variant="outline">
                   Предпросмотр КП
@@ -487,6 +499,7 @@ export function EstimateCalculator({ priceList, initialData, mode = "new", onDir
                 </SheetHeader>
                 <div className="mt-4">
                   <EstimatePreview
+                    key={previewSheetTick}
                     onSave={onSave}
                     isSaving={isSaving}
                     documentClassName="max-w-none w-full"
@@ -494,7 +507,7 @@ export function EstimateCalculator({ priceList, initialData, mode = "new", onDir
                       title: form.title,
                       clientName: form.clientName,
                       clientCompany: form.clientCompany,
-                      intro: form.intro,
+                      intro: introTextareaRef.current?.value ?? "",
                       note: form.note,
                       discount: form.discount,
                       vatEnabled: form.vatEnabled,
