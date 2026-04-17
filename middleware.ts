@@ -2,7 +2,7 @@ import { NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
 
 /**
- * Guards app routes and owner-only users section.
+ * Guards app routes and owner-only admin sections.
  */
 export default auth((req) => {
   const isLoggedIn = Boolean(req.auth)
@@ -10,6 +10,7 @@ export default auth((req) => {
   const isLoginPage = path === "/login"
   const isPublicPage = path.startsWith("/public")
   const isUsersPage = path.startsWith("/users")
+  const isCompanyPage = path.startsWith("/company")
 
   if (isPublicPage) return NextResponse.next()
 
@@ -22,6 +23,10 @@ export default auth((req) => {
   }
 
   if (isUsersPage && req.auth?.user?.role !== "owner") {
+    return NextResponse.redirect(new URL("/dashboard", req.url))
+  }
+
+  if (isCompanyPage && req.auth?.user?.role !== "owner") {
     return NextResponse.redirect(new URL("/dashboard", req.url))
   }
 

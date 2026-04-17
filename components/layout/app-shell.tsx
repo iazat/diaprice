@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { Menu, LayoutDashboard, FileText, Users, LogOut, Tag } from "lucide-react"
+import { Menu, LayoutDashboard, FileText, Users, LogOut, Tag, Building2 } from "lucide-react"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -33,6 +33,7 @@ export function AppShell({
     { href: "/dashboard", label: "Дашборд", icon: LayoutDashboard, ownerOnly: false },
     { href: "/estimates", label: "Сметы", icon: FileText, ownerOnly: false },
     { href: "/prices", label: "Прайс-лист", icon: Tag, ownerOnly: true },
+    { href: "/company", label: "Компания", icon: Building2, ownerOnly: true },
     { href: "/users", label: "Пользователи", icon: Users, ownerOnly: true },
   ].filter((link) => (link.ownerOnly ? user.role === "owner" : true))
 

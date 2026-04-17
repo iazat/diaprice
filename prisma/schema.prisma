@@ -26,6 +26,23 @@ model User {
   importSessions         ImportSession[]
 }
 
+/// Глобальный профиль компании (одна строка, id = "default").
+model CompanyProfile {
+  id              String   @id
+  logoUrl         String   @default("")
+  companyName     String   @default("")
+  legalName       String   @default("")
+  phone           String   @default("")
+  email           String   @default("")
+  website         String   @default("")
+  address         String   @default("")
+  contactPerson   String   @default("")
+  contactPosition String   @default("")
+  requisitesText  String   @default("")
+  footerText      String   @default("")
+  updatedAt       DateTime @updatedAt
+}
+
 // Снимок сырого ИИ-импорта (богатые поля только в JSON); маппинг в каталог по политике при commit.
 model AiPriceImportSnapshot {
   id                   String   @id @default(cuid())
