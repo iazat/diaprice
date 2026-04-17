@@ -37,13 +37,18 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
   if (!access.allowed) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
 
   const body = await req.json()
-  const items = (body.items ?? []).map((item: Record<string, unknown>) => ({
-    serviceId: String(item.serviceId),
-    name: String(item.name),
-    unit: String(item.unit),
-    price: Number(item.price),
-    qty: Number(item.qty ?? 1),
-  }))
+  const items = (body.items ?? []).map((item: Record<string, unknown>) => {
+    const rawSid = item.serviceId
+    const serviceId =
+      rawSid === null || rawSid === undefined || String(rawSid).trim() === "" ? null : String(rawSid)
+    return {
+      serviceId,
+      name: String(item.name),
+      unit: String(item.unit),
+      price: Number(item.price),
+      qty: Number(item.qty ?? 1),
+    }
+  })
   const discount = Number(body.discount ?? 0)
   const vatEnabled = Boolean(body.vatEnabled)
   // total только с сервера; поле total из тела запроса не используется
@@ -55,6 +60,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
       title: body.title,
       clientName: body.clientName ?? "",
       clientCompany: body.clientCompany ?? "",
+      intro: body.intro ?? "",
       note: body.note ?? "",
       discount,
       vatEnabled,

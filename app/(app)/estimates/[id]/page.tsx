@@ -30,6 +30,7 @@ type EstimateData = {
   title: string
   clientName: string
   clientCompany: string
+  intro?: string
   note: string
   discount: number
   vatEnabled: boolean
@@ -39,7 +40,7 @@ type EstimateData = {
   createdAt: string
   authorId: string
   author: { id: string; name: string }
-  items: { id: string; serviceId: string; name: string; unit: string; price: number; qty: number }[]
+  items: { id: string; serviceId: string | null; name: string; unit: string; price: number; qty: number }[]
 }
 
 /**
@@ -221,12 +222,20 @@ export default function EstimateDetailsPage() {
                 title: estimate.title,
                 clientName: estimate.clientName,
                 clientCompany: estimate.clientCompany,
+                intro: estimate.intro ?? "",
                 note: estimate.note,
                 discount: estimate.discount,
                 vatEnabled: estimate.vatEnabled,
                 priceMode: estimate.priceMode,
                 status: estimate.status,
-                items: estimate.items.map(({ serviceId, name, unit, price, qty }) => ({ serviceId, name, unit, price, qty })),
+                items: estimate.items.map((row) => ({
+                  id: row.id,
+                  serviceId: row.serviceId,
+                  name: row.name,
+                  unit: row.unit,
+                  price: row.price,
+                  qty: row.qty,
+                })),
               }}
               mode="edit"
               onDirtyChange={setEstimateDirty}
@@ -239,6 +248,7 @@ export default function EstimateDetailsPage() {
               title: estimate.title,
               clientName: estimate.clientName,
               clientCompany: estimate.clientCompany,
+              intro: estimate.intro ?? "",
               note: estimate.note,
               discount: estimate.discount,
               vatEnabled: estimate.vatEnabled,

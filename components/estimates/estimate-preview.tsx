@@ -8,6 +8,8 @@ export type PreviewEstimate = {
   title: string
   clientName: string
   clientCompany: string
+  /** Текст в начале документа (до таблицы) */
+  intro: string
   note: string
   discount: number
   vatEnabled: boolean
@@ -68,6 +70,13 @@ export function EstimatePreview({
           <div className="mb-5 grid gap-4 rounded-md border bg-muted/40 p-4 text-sm sm:grid-cols-2">
             <div>Клиент: {estimate.clientName || "—"}</div>
             <div>Компания: {estimate.clientCompany || "—"}</div>
+          </div>
+        )}
+
+        {(estimate.intro ?? "").trim() && (
+          <div className="mb-5 rounded-md border bg-muted/20 p-4 text-sm whitespace-pre-wrap">
+            <div className="mb-1 font-medium">Пояснение</div>
+            <div>{estimate.intro}</div>
           </div>
         )}
 

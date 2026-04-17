@@ -55,6 +55,8 @@ model Estimate {
   title         String
   clientName    String         @default("")
   clientCompany String         @default("")
+  /// Текст в начале КП (до таблицы); «Примечание» внизу — поле note
+  intro         String         @default("")
   note          String         @default("")
   discount      Float          @default(0)
   vatEnabled    Boolean        @default(false)
@@ -70,7 +72,8 @@ model Estimate {
 
 model EstimateItem {
   id         String   @id @default(cuid())
-  serviceId  String
+  /// null — строка добавлена вручную, не из прайса
+  serviceId  String?
   name       String
   unit       String
   price      Float

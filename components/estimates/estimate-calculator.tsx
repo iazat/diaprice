@@ -1,7 +1,8 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState, type SetStateAction } from "react"
-import { Search, X, Loader2, PanelRightClose, PanelRightOpen } from "lucide-react"
+import { nanoid } from "nanoid"
+import { Search, X, Loader2, PanelRightClose, PanelRightOpen, Trash2 } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { PRICE_LIST, formatPrice, resolveItemPriceForMode, type PriceCategory, type PriceItem } from "@/lib/price-data"
@@ -22,6 +23,16 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/co
 import { EstimatePreview } from "@/components/estimates/estimate-preview"
 import { cn } from "@/lib/utils"
 
+/** Строка сметы: из прайса (serviceId) или вручную (serviceId null, стабильный localId). */
+type LineItem = {
+  localId: string
+  serviceId: string | null
+  name: string
+  unit: string
+  price: number
+  qty: number
+}
+
 type Props = {
   /** Если передан — источник прайса (БД); иначе статичный PRICE_LIST */
   priceList?: PriceCategory[]
@@ -30,13 +41,14 @@ type Props = {
     title: string
     clientName: string
     clientCompany: string
+    intro?: string
     note: string
     discount: number
     vatEnabled: boolean
     priceMode: "official" | "alt"
     /** Статус сметы при редактировании — уходит в PUT, чтобы не сбрасывать в draft */
     status?: string
-    items: { serviceId: string; name: string; unit: string; price: number; qty: number }[]
+    items: { id?: string; serviceId: string | null; name: string; unit: string; price: number; qty: number }[]
   }
   mode?: "new" | "edit"
   /** Уведомление родителя о несохранённых изменениях (beforeunload) */
@@ -48,12 +60,29 @@ type EstimateFormData = {
   title: string
   clientName: string
   clientCompany: string
+  intro: string
   note: string
   discount: number
   vatEnabled: boolean
   priceMode: "official" | "alt"
   status?: string
-  items: { serviceId: string; name: string; unit: string; price: number; qty: number }[]
+  items: LineItem[]
+}
+
+/**
+ * Приводит строки из API к виду с localId для React и обновлений.
+ */
+function normalizeLineItems(
+  raw: { id?: string; serviceId: string | null; name: string; unit: string; price: number; qty: number }[]
+): LineItem[] {
+  return raw.map((it) => ({
+    localId: it.id ?? it.serviceId ?? nanoid(),
+    serviceId: it.serviceId,
+    name: it.name,
+    unit: it.unit,
+    price: it.price,
+    qty: it.qty,
+  }))
 }
 
 /**
@@ -77,17 +106,19 @@ export function EstimateCalculator({ priceList, initialData, mode = "new", onDir
           title: initialData.title,
           clientName: initialData.clientName,
           clientCompany: initialData.clientCompany,
+          intro: initialData.intro ?? "",
           note: initialData.note,
           discount: initialData.discount,
           vatEnabled: initialData.vatEnabled,
           priceMode: initialData.priceMode,
           status: initialData.status,
-          items: initialData.items,
+          items: normalizeLineItems(initialData.items),
         }
       : {
           title: "",
           clientName: "",
           clientCompany: "",
+          intro: "",
           note: "",
           discount: 0,
           vatEnabled: false,
@@ -107,6 +138,7 @@ export function EstimateCalculator({ priceList, initialData, mode = "new", onDir
   }, [isDirty, onDirtyChange])
 
   const totals = useMemo(() => calcEstimate(form.items, form.discount, form.vatEnabled), [form.items, form.discount, form.vatEnabled])
+  const manualLines = useMemo(() => form.items.filter((row) => row.serviceId == null), [form.items])
   const openCategories = catalog.map((item) => item.category)
   const lowerSearch = search.toLowerCase()
 
@@ -129,6 +161,7 @@ export function EstimateCalculator({ priceList, initialData, mode = "new", onDir
           items: [
             ...prev.items,
             {
+              localId: item.id,
               serviceId: item.id,
               name: item.name,
               unit: item.unit,
@@ -145,11 +178,63 @@ export function EstimateCalculator({ priceList, initialData, mode = "new", onDir
   /**
    * Updates quantity for selected service.
    */
-  function changeQty(serviceId: string, qty: number) {
+  function changeQty(localId: string, qty: number) {
     const nextQty = Number.isNaN(qty) ? 1 : Math.max(1, qty)
     updateForm((prev) => ({
       ...prev,
-      items: prev.items.map((item) => (item.serviceId === serviceId ? { ...item, qty: nextQty } : item)),
+      items: prev.items.map((item) => (item.localId === localId ? { ...item, qty: nextQty } : item)),
+    }))
+  }
+
+  /**
+   * Добавляет строку вне прайса (ручной ввод полей).
+   */
+  function addManualLine() {
+    updateForm((prev) => ({
+      ...prev,
+      items: [
+        ...prev.items,
+        {
+          localId: nanoid(),
+          serviceId: null,
+          name: "",
+          unit: "шт",
+          price: 0,
+          qty: 1,
+        },
+      ],
+    }))
+  }
+
+  /**
+   * Удаляет только ручную строку (не позицию из прайса).
+   */
+  function removeManualLine(localId: string) {
+    updateForm((prev) => ({
+      ...prev,
+      items: prev.items.filter((row) => !(row.localId === localId && row.serviceId == null)),
+    }))
+  }
+
+  /**
+   * Обновляет поля ручной строки (или количество/цену, если разрешено).
+   */
+  function patchLine(localId: string, patch: Partial<Pick<LineItem, "name" | "unit" | "price" | "qty">>) {
+    updateForm((prev) => ({
+      ...prev,
+      items: prev.items.map((row) => {
+        if (row.localId !== localId) return row
+        const next = { ...row, ...patch }
+        if (patch.qty !== undefined) {
+          const q = Number(patch.qty)
+          next.qty = Number.isNaN(q) ? 1 : Math.max(1, Math.floor(q))
+        }
+        if (patch.price !== undefined) {
+          const p = Number(patch.price)
+          next.price = Number.isNaN(p) ? 0 : p
+        }
+        return next
+      }),
     }))
   }
 
@@ -160,6 +245,7 @@ export function EstimateCalculator({ priceList, initialData, mode = "new", onDir
     updateForm((prev) => {
       const nextPriceMode = checked ? "alt" : "official"
       const nextItems = prev.items.map((selected) => {
+        if (selected.serviceId == null) return selected
         const source = catalog.flatMap((category) => category.items).find((item) => item.id === selected.serviceId)
         if (!source) return selected
         return {
@@ -183,21 +269,39 @@ export function EstimateCalculator({ priceList, initialData, mode = "new", onDir
     try {
       setIsSaving(true)
       const isEdit = mode === "edit" && initialData?.id
+      const saveBody = {
+        title: form.title,
+        clientName: form.clientName,
+        clientCompany: form.clientCompany,
+        intro: form.intro,
+        note: form.note,
+        discount: form.discount,
+        vatEnabled: form.vatEnabled,
+        priceMode: form.priceMode,
+        ...(form.status != null ? { status: form.status } : {}),
+        items: form.items.map(({ serviceId, name, unit, price, qty }) => ({
+          serviceId,
+          name,
+          unit,
+          price,
+          qty,
+        })),
+      }
       const response = await fetch(isEdit ? `/api/estimates/${initialData.id}` : "/api/estimates", {
         method: isEdit ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify(saveBody),
       })
-      let payload: Record<string, unknown> = {}
+      let responseJson: Record<string, unknown> = {}
       try {
-        payload = (await response.json()) as Record<string, unknown>
+        responseJson = (await response.json()) as Record<string, unknown>
       } catch {
         /* не JSON */
       }
       if (!response.ok) {
         const msg =
-          typeof payload.error === "string"
-            ? payload.error
+          typeof responseJson.error === "string"
+            ? responseJson.error
             : response.statusText || `Ошибка ${response.status}`
         toast.error(msg)
         return
@@ -207,7 +311,7 @@ export function EstimateCalculator({ priceList, initialData, mode = "new", onDir
       if (isEdit) {
         router.refresh()
       } else {
-        router.push(`/estimates/${payload.id as string}`)
+        router.push(`/estimates/${responseJson.id as string}`)
       }
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Сетевая ошибка: не удалось сохранить смету")
@@ -222,6 +326,7 @@ export function EstimateCalculator({ priceList, initialData, mode = "new", onDir
       title: "",
       clientName: "",
       clientCompany: "",
+      intro: "",
       note: "",
       discount: 0,
       vatEnabled: false,
@@ -245,6 +350,15 @@ export function EstimateCalculator({ priceList, initialData, mode = "new", onDir
             <CardDescription>Название и реквизиты для документа</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
+            <div className="space-y-2">
+              <Label>Пояснение в начале КП</Label>
+              <Textarea
+                className="min-h-[72px] resize-y"
+                placeholder="Введение или комментарий к документу — отображается в КП перед таблицей"
+                value={form.intro}
+                onChange={(event) => updateForm((prev) => ({ ...prev, intro: event.target.value }))}
+              />
+            </div>
             <div className="space-y-2">
               <Label>Название сметы *</Label>
               <Input value={form.title} onChange={(event) => updateForm((prev) => ({ ...prev, title: event.target.value }))} />
@@ -311,12 +425,17 @@ export function EstimateCalculator({ priceList, initialData, mode = "new", onDir
           <CardContent className="space-y-4">
             <div className="max-h-48 space-y-2 overflow-y-auto">
               {form.items.map((item) => (
-                <div key={item.serviceId} className="flex items-center justify-between text-sm">
-                  <div>
-                    <span>{item.name}</span>
+                <div key={item.localId} className="flex items-center justify-between gap-2 text-sm">
+                  <div className="min-w-0">
+                    {item.serviceId == null ? (
+                      <Badge variant="outline" className="mr-1.5 align-middle text-[10px]">
+                        вне прайса
+                      </Badge>
+                    ) : null}
+                    <span>{item.name || "—"}</span>
                     {item.qty > 1 && <span className="text-muted-foreground"> x{item.qty}</span>}
                   </div>
-                  <span className="tabular-nums">{formatPrice(item.price * item.qty)}</span>
+                  <span className="shrink-0 tabular-nums">{formatPrice(item.price * item.qty)}</span>
                 </div>
               ))}
               {form.items.length === 0 && <div className="text-sm text-muted-foreground">Позиции не выбраны</div>}
@@ -375,10 +494,17 @@ export function EstimateCalculator({ priceList, initialData, mode = "new", onDir
                       title: form.title,
                       clientName: form.clientName,
                       clientCompany: form.clientCompany,
+                      intro: form.intro,
                       note: form.note,
                       discount: form.discount,
                       vatEnabled: form.vatEnabled,
-                      items: form.items.map((item, index) => ({ id: `${item.serviceId}-${index}`, ...item })),
+                      items: form.items.map((item) => ({
+                        id: item.localId,
+                        name: item.name,
+                        unit: item.unit,
+                        price: item.price,
+                        qty: item.qty,
+                      })),
                       subtotal: totals.subtotal,
                       discountAmt: totals.discountAmt,
                       vatAmt: totals.vatAmt,
@@ -512,7 +638,7 @@ export function EstimateCalculator({ priceList, initialData, mode = "new", onDir
                                         type="number"
                                         min={1}
                                         value={selected?.qty ?? 1}
-                                        onChange={(event) => changeQty(item.id, Number(event.target.value))}
+                                        onChange={(event) => changeQty(selected?.localId ?? item.id, Number(event.target.value))}
                                       />
                                     ) : (
                                       <span className="inline-flex h-8 w-[4.5rem] shrink-0" aria-hidden />
@@ -531,7 +657,7 @@ export function EstimateCalculator({ priceList, initialData, mode = "new", onDir
                                     type="number"
                                     min={1}
                                     value={selected?.qty ?? 1}
-                                    onChange={(event) => changeQty(item.id, Number(event.target.value))}
+                                    onChange={(event) => changeQty(selected?.localId ?? item.id, Number(event.target.value))}
                                   />
                                 </div>
                               ) : null}
@@ -543,6 +669,76 @@ export function EstimateCalculator({ priceList, initialData, mode = "new", onDir
                 </AccordionItem>
               ))}
             </Accordion>
+            <Separator className="my-4" />
+            <div className="space-y-3 px-1 pb-1">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="font-medium">Позиции вне прайса</p>
+                  <p className="text-xs text-muted-foreground">
+                    Название, единица, количество и цена — учитываются в итогах так же, как строки из прайса
+                  </p>
+                </div>
+                <Button type="button" variant="outline" size="sm" onClick={addManualLine}>
+                  Добавить строку
+                </Button>
+              </div>
+              {manualLines.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Нет ручных строк</p>
+              ) : (
+                <div className="space-y-3">
+                  {manualLines.map((row) => (
+                    <div key={row.localId} className="space-y-2 rounded-md border border-dashed border-primary/35 bg-muted/25 p-3">
+                      <div className="flex justify-end">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-8 text-destructive hover:text-destructive"
+                          onClick={() => removeManualLine(row.localId)}
+                          aria-label="Удалить строку"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <div className="space-y-1 sm:col-span-2">
+                          <Label className="text-xs">Наименование</Label>
+                          <Input
+                            value={row.name}
+                            onChange={(event) => patchLine(row.localId, { name: event.target.value })}
+                            placeholder="Услуга / позиция"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-xs">Ед.</Label>
+                          <Input value={row.unit} onChange={(event) => patchLine(row.localId, { unit: event.target.value })} />
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-xs">Кол-во</Label>
+                          <Input
+                            type="number"
+                            min={1}
+                            step={1}
+                            value={row.qty}
+                            onChange={(event) => patchLine(row.localId, { qty: Number(event.target.value) })}
+                          />
+                        </div>
+                        <div className="space-y-1 sm:col-span-2">
+                          <Label className="text-xs">Цена за ед.</Label>
+                          <Input
+                            type="number"
+                            min={0}
+                            step={0.01}
+                            value={row.price}
+                            onChange={(event) => patchLine(row.localId, { price: Number(event.target.value) })}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </TooltipProvider>
         </CardContent>
       </Card>

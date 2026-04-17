@@ -33,6 +33,7 @@ export default async function PublicEstimatePage({ params }: { params: Promise<{
           title: estimate.title,
           clientName: estimate.clientName,
           clientCompany: estimate.clientCompany,
+          intro: estimate.intro ?? "",
           note: estimate.note,
           discount: estimate.discount,
           vatEnabled: estimate.vatEnabled,
